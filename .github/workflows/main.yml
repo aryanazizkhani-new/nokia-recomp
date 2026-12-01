@@ -1,0 +1,93 @@
+
+name: Nokia Recomp - Windows Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install capstone pyinstaller
+
+      - name: Verify source files
+        shell: pwsh
+        run: |
+          $scripts = @(
+            "recompiler/dct4decrypt.py",
+            "recompiler/extract.py",
+            "recompiler/lift.py",
+            "recompiler/gen_register.py"
+          )
+
+          foreach ($script in $scripts) {
+            if (!(Test-Path $script)) {
+              Write-Error "Missing source file: $script"
+              exit 1
+            }
+          }
+
+      - name: Build Windows executables
+        shell: pwsh
+        run: |
+          $scripts = @(
+            "dct4decrypt",
+            "extract",
+            "lift",
+            "gen_register"
+          )
+
+          foreach ($name in $scripts) {
+            pyinstaller `
+              --noconfirm `
+              --clean `
+              --onedir `
+              --name $name `
+              --collect-all capstone `
+              "recompiler/$name.py"
+
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
+
+      - name: Package executables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+
+          Copy-Item dist/dct4decrypt release/ -Recurse
+          Copy-Item dist/extract release/ -Recurse
+          Copy-Item dist/lift release/ -Recurse
+          Copy-Item dist/gen_register release/ -Recurse
+
+          Compress-Archive `
+            -Path release/* `
+            -DestinationPath NokiaRecomp-Windows-x64.zip `
+            -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: NokiaRecomp-Windows-x64
+          path: NokiaRecomp-Windows-x64.zip
+          retention-days: 14
